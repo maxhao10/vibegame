@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>赛博猎人：To the Moon 200万计划</title>
+    <style>
+        body { background: #000; margin: 0; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+        
+        /* 游戏大框：增加背景切换过渡 */
+        #game-box { width: 1000px; height: 700px; position: relative; border: 5px solid #333; overflow: hidden; background: url('work_env.jpg') center/cover; transition: background 0.8s ease; }
+        
+        .game-warning { box-shadow: inset 0 0 120px rgba(255, 0, 0, 0.7) !important; transition: 0.3s; }
+
+        /* 【完全保留你的物理修正】 */
+        #boss-window {
+            position: absolute;
+            bottom: 430px; 
+            left: 50%;
+            transform: translateX(-50%);
+            width: 700px;
+            height: 270px; 
+            overflow: hidden; 
+            z-index: 2; 
+        }
+
+        #boss { 
+            width: 480px; 
+            display: none; 
+            opacity: 0;
+            transform: translateY(270px); 
+            filter: drop-shadow(0 0 30px red) brightness(1.2);
+            transition: opacity 0.3s;
+        }
+
+        #pc-container { position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%); width: 640px; height: 420px; z-index: 3; transition: opacity 0.8s; }
+        #pc-screen { width: 100%; height: 100%; border: 12px solid #111; border-radius: 10px; overflow: hidden; box-shadow: 0 0 50px rgba(0,0,0,1); position: relative; background: #000; }
+        #work-pc { width: 100%; height: 100%; background: url('work_pc.jpg') center/cover; display: flex; align-items: center; justify-content: center; position: absolute; top:0; left:0; }
+        #trade-pc { width: 100%; height: 100%; background: url('trade_up.jpg') center/cover; display: none; position: absolute; top:0; left:0; }
+
+        .ui-bar { position: absolute; top: 20px; width: 90%; left: 5%; display: flex; justify-content: space-between; color: white; font-size: 24px; background: rgba(0,0,0,0.85); padding: 15px; border-radius: 10px; border: 1px solid #444; z-index: 10; transition: opacity 0.8s; }
+        .price-tag { position: absolute; top: 15%; width: 100%; text-align: center; color: #39ff14; font-size: 75px; font-weight: bold; text-shadow: 0 0 20px #000; }
+        .sell-btn { position: absolute; bottom: 20%; left: 50%; transform: translateX(-50%); padding: 18px 45px; font-size: 28px; background: #ffdf00; border: none; border-radius: 50px; cursor: pointer; font-weight: bold; box-shadow: 0 6px 0 #8b6d00; transition: 0.1s; z-index: 100; }
+        
+        #start-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.9); z-index: 2000; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #0f0; text-align: center; }
+        .guide-box { border: 2px solid #0f0; padding: 30px; background: #000; line-height: 1.8; }
+        .start-btn { margin-top: 30px; padding: 15px 60px; font-size: 24px; background: #0f0; color: #000; border: none; cursor: pointer; font-weight: bold; }
+        #punish-text { position: absolute; top: 40%; width: 100%; text-align: center; color: #ff3131; font-size: 60px; font-weight: bold; display: none; z-index: 1001; text-shadow: 0 0 20px #000; }
+    </style>
+</head>
+<body onclick="initAmbience()">
+
+<audio id="snd-ambience" src="ambience.mp3" loop></audio>
+<audio id="snd-steps" src="steps.mp3" loop></audio>
+<audio id="snd-gold" src="gold.mp3"></audio>
+<audio id="snd-caught" src="caught.mp3"></audio>
+<audio id="snd-win" src="win.mp3"></audio>
+<audio id="snd-lose" src="lose.mp3"></audio>
+<audio id="snd-cough" src="cough.mp3"></audio>
+
+<div id="start-overlay">
+    <div class="guide-box">
+        <h1 style="color:white">《摸鱼指南：月球协议 200万》</h1>
+        <p>1. [长按空格]：接入链路 | [松开]：立刻回归 Excel</p>
+        <p>2. [预警]：红光代表老板探头，听到脚步声必须收手</p>
+        <p>3. [目标]：<b>$2,000,000</b> | 为了船票，冲！</p>
+        <button class="start-btn" onclick="startGame()">确认入职</button>
+    </div>
+</div>
+
+<div id="game-box">
+    <div id="punish-text">割肉 -20% ！！</div>
+    <div class="ui-bar" id="ui-bar">
+        <div>🕒 离下班: <span id="timer" style="color:#ff3131">60</span>s</div>
+        <div style="color:gold">离职套现: $<span id="balance">0</span></div>
+        <div style="color:#0f0">目标: $2,000,000</div>
+    </div>
+
+    <div id="boss-window">
+        <img id="boss" src="boss.png">
+    </div>
+
+    <div id="pc-container">
+        <div id="pc-screen">
+            <div id="work-pc"></div>
+            <div id="trade-pc">
+                <div class="price-tag">$<span id="price-num">100.00</span></div>
+                <button class="sell-btn" onmousedown="sellCoin()">SELL / 套现</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let balance = 0; let price = 100; let lastPrice = 100;
+    let isTrading = false; let bossDistance = 0;
+    let timeRemaining = 60; let isLive = false;
+    let isGreen = false; let bossVisible = false;
+    let bossInPatrol = false; 
+
+    // 预加载场景图
+    const imgWin = new Image(); imgWin.src = 'win.jpg';
+    const imgLose = new Image(); imgLose.src = 'lose.jpg';
+
+    const sndAmbience = document.getElementById('snd-ambience');
+    const sndSteps = document.getElementById('snd-steps');
+    const sndGold = document.getElementById('snd-gold');
+    const sndCaught = document.getElementById('snd-caught');
+    const sndWin = document.getElementById('snd-win');
+    const sndLose = document.getElementById('snd-lose');
+    const sndCough = document.getElementById('snd-cough');
+
+    function initAmbience() {
+        if (sndAmbience.paused) {
+            sndAmbience.volume = 0.3;
+            sndAmbience.play();
+        }
+    }
+
+    function startGame() {
+        isLive = true;
+        document.getElementById('start-overlay').remove();
+        initAmbience();
+        setTimeout(bossPatrol, 4000); 
+        startKLine();
+        startTimer();
+    }
+
+    function checkVision() {
+        if (isLive && bossVisible && isTrading) {
+            triggerCaught("老板看到你头上的冷汗了！");
+        }
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && isLive) {
+            e.preventDefault();
+            if (isTrading) return;
+            document.getElementById('work-pc').style.display = 'none';
+            document.getElementById('trade-pc').style.display = 'block';
+            isTrading = true;
+            checkVision();
+        }
+    });
+
+    document.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' && isLive) {
+            document.getElementById('work-pc').style.display = 'flex';
+            document.getElementById('trade-pc').style.display = 'none';
+            isTrading = false;
+        }
+    });
+
+    function startKLine() {
+        const kInt = setInterval(() => {
+            if (!isLive) { clearInterval(kInt); return; }
+            lastPrice = price;
+            price *= (Math.random() * (1.25 - 0.75) + 0.75);
+            if (price < 50) price = 50 + Math.random() * 50;
+            document.getElementById('price-num').innerText = price.toFixed(2);
+            const tradePc = document.getElementById('trade-pc');
+            const priceNum = document.getElementById('price-num');
+            if (price >= lastPrice) {
+                tradePc.style.backgroundImage = "url('trade_up.jpg')";
+                priceNum.style.color = "#39ff14";
+                isGreen = true;
+            } else {
+                tradePc.style.backgroundImage = "url('trade_down.jpg')";
+                priceNum.style.color = "#ff3131";
+                isGreen = false;
+            }
+            if (isTrading) checkVision();
+        }, 400);
+    }
+
+    function sellCoin() {
+        if (!isTrading || !isLive) return;
+        if (isGreen) {
+            balance += Math.floor(price * 750); 
+            sndGold.currentTime = 0;
+            sndGold.play();
+        } else {
+            balance = Math.floor(balance * 0.8);
+            showPunish();
+        }
+        document.getElementById('balance').innerText = balance.toLocaleString();
+    }
+
+    function showPunish() {
+        const p = document.getElementById('punish-text');
+        p.style.display = 'block';
+        setTimeout(() => p.style.display = 'none', 800);
+    }
+
+    /* 【完全保留你满意的老板巡逻逻辑】 */
+    function bossPatrol() {
+        if (!isLive || bossInPatrol) return;
+        bossInPatrol = true; 
+        
+        let boss = document.getElementById('boss');
+        let gameBox = document.getElementById('game-box');
+
+        if (Math.random() > 0.45) {
+            boss.style.display = 'block';
+            sndSteps.currentTime = 0;
+            sndSteps.volume = 0.1;
+            sndSteps.play();
+            
+            bossDistance = 0;
+            let walkTimer = setInterval(() => {
+                if (!isLive) { clearInterval(walkTimer); return; }
+                bossDistance += 1.4; 
+                sndSteps.volume = Math.min(bossDistance / 100, 1.0);
+                
+                if (bossDistance > 15 && bossDistance < 45) {
+                    gameBox.classList.add('game-warning');
+                } else {
+                    gameBox.classList.remove('game-warning');
+                }
+
+                if (bossDistance > 40) {
+                    boss.style.opacity = Math.min((bossDistance - 40) / 10, 1);
+                    bossVisible = true;
+                }
+
+                // 物理路径保持不变
+                let currentTranslate = 270 - (bossDistance * 2.7); 
+                boss.style.transform = `translateY(${currentTranslate}px) scale(${0.8 + bossDistance/120})`;
+                
+                // 缝入咳嗽声
+                if (Math.random() > 0.98) {
+                    sndCough.currentTime = 0;
+                    sndCough.play();
+                }
+
+                if (isTrading) checkVision();
+
+                if (bossDistance >= 100) {
+                    clearInterval(walkTimer);
+                    let stayTime = 1500 + Math.random() * 1500; 
+                    setTimeout(() => {
+                        boss.style.opacity = 0;
+                        setTimeout(() => {
+                            bossVisible = false;
+                            bossInPatrol = false; 
+                            sndSteps.pause();
+                            if (isLive) setTimeout(bossPatrol, 1000 + Math.random() * 2000);
+                        }, 400);
+                    }, stayTime);
+                }
+            }, 60);
+        } else {
+            bossInPatrol = false;
+            setTimeout(bossPatrol, 1500);
+        }
+    }
+
+    function startTimer() {
+        const t = setInterval(() => {
+            if (!isLive) { clearInterval(t); return; }
+            timeRemaining--;
+            document.getElementById('timer').innerText = timeRemaining;
+            
+            if (timeRemaining <= 0) {
+                isLive = false;
+                const gameBox = document.getElementById('game-box');
+                const pc = document.getElementById('pc-container');
+                const ui = document.getElementById('ui-bar');
+                const bImg = document.getElementById('boss');
+
+                if (balance >= 2000000) {
+                    // 胜利转场
+                    sndWin.play();
+                    gameBox.style.backgroundImage = "url('win.jpg')";
+                    pc.style.opacity = "0";
+                    ui.style.opacity = "0";
+                    bImg.style.display = "none";
+                    setTimeout(() => {
+                        alert("TO THE MOON！我们可以移民去月球了！！现在就辞职！！");
+                        location.reload();
+                    }, 1000);
+                } else {
+                    // 失败转场
+                    sndLose.play();
+                    gameBox.style.backgroundImage = "url('lose.jpg')";
+                    pc.style.opacity = "0.3";
+                    ui.style.opacity = "0.3";
+                    setTimeout(() => {
+                        alert("挑战失败：离职金不足 200 万。");
+                        location.reload();
+                    }, 1000);
+                }
+            }
+        }, 1000);
+    }
+
+    function triggerCaught(msg) {
+        if (!isLive) return;
+        isLive = false;
+        sndSteps.pause();
+        sndCaught.play();
+        const boss = document.getElementById('boss');
+        boss.style.opacity = 1;
+        boss.style.transform = 'translateY(50px) scale(1.8)';
+        setTimeout(() => {
+            alert("游戏结束： " + msg);
+            location.reload();
+        }, 300);
+    }
+</script>
+</body>
+</html>
